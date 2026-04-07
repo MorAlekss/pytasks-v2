@@ -1,27 +1,35 @@
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import httpx
+import asyncio
 
 def create_session(retries=3, backoff_factor=0.3):
-    session = requests.Session()
-    retry = Retry(
-        total=retries,
-        backoff_factor=backoff_factor,
-        status_forcelist=[500, 502, 503, 504]
-    )
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
-    return session
+    transport = httpx.AsyncHTTPTransport(retries=retries)
+    client = httpx.AsyncClient(transport=transport)
+    return client
 
-def get_with_retry(url, **kwargs):
-    session = create_session()
-    response = session.get(url, **kwargs)
+async def _request_with_retry(client, method, url, **kwargs):
+    retries = 3
+    backoff_factor = 0.3
+    status_forcelist = {500, 502, 503, 504}
+    
+    for i in range(retries + 1):
+        if method == 'GET':
+            response = await client.get(url, **kwargs)
+        else:
+            response = await client.post(url, **kwargs)
+        if response.status_code not in status_forcelist:
+            response.raise_for_status()
+            return response.json()
+        if i < retries:
+            await asyncio.sleep(backoff_factor * (2 ** i))
     response.raise_for_status()
     return response.json()
 
-def post_with_retry(url, **kwargs):
-    session = create_session()
-    response = session.post(url, **kwargs)
-    response.raise_for_status()
-    return response.json()
+async def get_with_retry(url, **kwargs):
+    client = create_session()
+    async with client:
+        return await _request_with_retry(client, 'GET', url, **kwargs)
+
+async def post_with_retry(url, **kwargs):
+    client = create_session()
+    async with client:
+        return await _request_with_retry(client, 'POST', url, **kwargs)
