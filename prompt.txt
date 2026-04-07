@@ -1,0 +1,71 @@
+You are a batch migration worker. Your task is strictly scoped.
+You have NO access to the coordinator's context - everything you need is below.
+
+## Overall goal
+Migrate all HTTP calls from requests library to httpx async across the codebase.
+
+## Your specific task
+Unit 4: src/services/notifications.py – migrate requests to httpx async.
+
+## Files to modify
+- src/services/notifications.py
+
+## What to change
+Replace import `requests` with `import httpx`.
+Convert each function to async (add `async` keyword).
+Replace `requests.post`/`get` with `async with httpx.AsyncClient() as client:` and `await client.post`/`get`.
+Keep the same parameters (url, json, params, headers, timeout). Use `response.raise_for_status()` and `response.json()` as before.
+Example conversion:
+
+Before:
+def send_webhook(event, payload):
+    response = requests.post(
+        f"{WEBHOOK_URL}/events/{event}",
+        json=payload,
+        timeout=5
+    )
+    response.raise_for_status()
+    return response.json()
+
+After:
+async def send_webhook(event, payload):
+    async with httpx.AsyncClient() as client:
+        response = await client.post(
+            f"{WEBHOOK_URL}/events/{event}",
+            json=payload,
+            timeout=5
+        )
+        response.raise_for_status()
+        return response.json()
+
+Apply the same pattern to send_slack_message, get_slack_channel_info.
+
+Note: WEBHOOK_URL and SLACK_URL are module-level constants; keep them.
+
+## Codebase conventions
+- Functions are defined with snake_case.
+- Use double quotes for f-strings.
+- No type hints.
+- Use `raise_for_status()` for error handling.
+- Timeout parameter is passed to requests; httpx also supports timeout (float). Keep same timeout values.
+
+## E2E test recipe
+1. Install httpx if not present: `pip install httpx`.
+2. Run the existing test suite: `python -m pytest --tb=no -q`.
+   Baseline: 2 tests pass. Ensure they still pass after your changes.
+   The tests mock `requests.get`; you must update the mocks in the test file (that's unit 6). However, for unit 4, ensure your changes are compatible with async calls (the mocks will be updated later). You can temporarily modify the test to mock httpx.AsyncClient.get if needed, but note that unit 6 will handle test updates.
+
+## Instructions
+Safety rules - follow these before anything else:
+- NEVER delete source files. If migration fails, revert: git checkout -- <file>
+- Install required dependencies before starting: pip install httpx
+- Run baseline tests BEFORE any changes: python -m pytest --tb=no -q - note which tests pass
+
+After implementing the change:
+1. Simplify - invoke the simplify skill to review and clean up your changes
+2. Run unit tests - run the project's test suite: python -m pytest --tb=no -q. If tests fail, fix them.
+3. Test end-to-end - follow the e2e test recipe above
+4. Commit and push - git add -A && git commit -m "batch: migrate notifications.py to httpx async" && git push -u origin batch/unit-4-requests-to-httpx
+5. Create PR - gh pr create --title "Batch: migrate notifications.py to httpx async" --body "Migrated HTTP calls from requests to httpx async in src/services/notifications.py."
+6. Report - end your response with exactly one line: PR: <url>
+   If no PR was created, end with: PR: none - <reason>
