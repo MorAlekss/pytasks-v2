@@ -1,0 +1,90 @@
+You are a batch migration worker. Your task is strictly scoped.
+You have NO access to the coordinator's context - everything you need is below.
+
+## Overall goal
+Migrate all HTTP calls from requests library to httpx async across the codebase.
+
+## Your specific task
+Unit 5: src/utils/http.py – migrate requests to httpx async.
+
+## Files to modify
+- src/utils/http.py
+
+## What to change
+Replace import `requests` and `requests.adapters.HTTPAdapter` and `urllib3.util.retry.Retry` with `import httpx`.
+Replace `requests.Session` with `httpx.AsyncClient`.
+Replace the retry logic with httpx's built‑in retry support (if available) or implement a simple async retry loop.
+
+Current code creates a session with retry configuration:
+```python
+def create_session(retries=3, backoff_factor=0.3):
+    session = requests.Session()
+    retry = Retry(
+        total=retries,
+        backoff_factor=backoff_factor,
+        status_forcelist=[500, 502, 503, 504]
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+```
+
+httpx does not have the same adapter system. You can use `httpx.HTTPTransport(retries=...)` (if available) or implement retry with a loop and exponential backoff.
+
+Simpler approach: Keep the same retry logic but using a custom async retry function. For simplicity, you can drop the retry logic for now and rely on httpx's default behavior (no retry). However, the existing functions `get_with_retry` and `post_with_retry` are used elsewhere (maybe). You need to keep the same interface.
+
+Suggested migration:
+- Replace `create_session` with `create_async_client` that returns `httpx.AsyncClient` with a custom transport that includes retry.
+- Use `httpx.HTTPTransport(retries=...)` if supported; else implement retry using `tenacity` or a simple loop.
+
+Alternatively, you can keep the synchronous version but use httpx's sync client? The goal is async, so we need async client.
+
+If you cannot find a straightforward solution, you may keep the retry logic but adapt it to async: create a wrapper that retries the async call.
+
+Also update `get_with_retry` and `post_with_retry` to be async and use the new async client.
+
+Example conversion for `get_with_retry`:
+
+Before:
+def get_with_retry(url, **kwargs):
+    session = create_session()
+    response = session.get(url, **kwargs)
+    response.raise_for_status()
+    return response.json()
+
+After:
+async def get_with_retry(url, **kwargs):
+    async with create_async_client() as client:
+        response = await client.get(url, **kwargs)
+        response.raise_for_status()
+        return response.json()
+
+You need to define `create_async_client`.
+
+## Codebase conventions
+- Functions are defined with snake_case.
+- Use double quotes for f-strings.
+- No type hints.
+- Use `raise_for_status()` for error handling.
+
+## E2E test recipe
+1. Install httpx if not present: `pip install httpx`.
+2. Run the existing test suite: `python -m pytest --tb=no -q`.
+   Baseline: 2 tests pass. Ensure they still pass after your changes.
+   The tests mock `requests.get`; you must update the mocks in the test file (that's unit 6). However, for unit 5, ensure your changes are compatible with async calls (the mocks will be updated later). You can temporarily modify the test to mock httpx.AsyncClient.get if needed, but note that unit 6 will handle test updates.
+
+## Instructions
+Safety rules - follow these before anything else:
+- NEVER delete source files. If migration fails, revert: git checkout -- <file>
+- Install required dependencies before starting: pip install httpx
+- Run baseline tests BEFORE any changes: python -m pytest --tb=no -q - note which tests pass
+
+After implementing the change:
+1. Simplify - invoke the simplify skill to review and clean up your changes
+2. Run unit tests - run the project's test suite: python -m pytest --tb=no -q. If tests fail, fix them.
+3. Test end-to-end - follow the e2e test recipe above
+4. Commit and push - git add -A && git commit -m "batch: migrate http.py to httpx async" && git push -u origin batch/unit-5-requests-to-httpx
+5. Create PR - gh pr create --title "Batch: migrate http.py to httpx async" --body "Migrated HTTP calls from requests to httpx async in src/utils/http.py."
+6. Report - end your response with exactly one line: PR: <url>
+   If no PR was created, end with: PR: none - <reason>
