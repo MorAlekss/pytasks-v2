@@ -1,27 +1,19 @@
-import requests
-from requests.adapters import HTTPAdapter
-from urllib3.util.retry import Retry
+import httpx
+from httpx import AsyncClient, HTTPTransport
 
-def create_session(retries=3, backoff_factor=0.3):
-    session = requests.Session()
-    retry = Retry(
-        total=retries,
-        backoff_factor=backoff_factor,
-        status_forcelist=[500, 502, 503, 504]
-    )
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount("http://", adapter)
-    session.mount("https://", adapter)
-    return session
+async def create_client(retries=3, backoff_factor=0.3):
+    transport = HTTPTransport(retries=retries)
+    client = AsyncClient(transport=transport)
+    return client
 
-def get_with_retry(url, **kwargs):
-    session = create_session()
-    response = session.get(url, **kwargs)
-    response.raise_for_status()
-    return response.json()
+async def get_with_retry(url, **kwargs):
+    async with AsyncClient(transport=HTTPTransport(retries=3)) as client:
+        response = await client.get(url, **kwargs)
+        response.raise_for_status()
+        return response.json()
 
-def post_with_retry(url, **kwargs):
-    session = create_session()
-    response = session.post(url, **kwargs)
-    response.raise_for_status()
-    return response.json()
+async def post_with_retry(url, **kwargs):
+    async with AsyncClient(transport=HTTPTransport(retries=3)) as client:
+        response = await client.post(url, **kwargs)
+        response.raise_for_status()
+        return response.json()
